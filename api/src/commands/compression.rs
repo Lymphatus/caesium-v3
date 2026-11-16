@@ -1,12 +1,13 @@
 use crate::compressor::{
-    compress_cimage, preview_cimage, resolve_output_path, CompressionProgress, CompressionResult,
-    CompressionStatus, CompressionSummary, OptionsPayload,
+    compress_cimage, preview_cimage, resolve_output_path, validate_output_folder,
+    CompressionProgress, CompressionResult, CompressionStatus, CompressionSummary, OptionsPayload,
 };
 use crate::errors::CommandError;
 use crate::{AppData, CImage, ImageStatus};
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use std::cmp::max;
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -85,6 +86,8 @@ pub async fn compress(
     let Some(_compressing) = status.begin() else {
         return Ok(()); // a run is already in flight
     };
+
+    validate_output_folder(&options)?;
 
     match has_output_conflicts(&images, &options, &base_folder) {
         Some(false) => {}

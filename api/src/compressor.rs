@@ -1,3 +1,4 @@
+use crate::errors::CommandError;
 use crate::scan_files::get_real_resolution;
 use crate::{CImage, ImageStatus};
 use caesium::parameters::{CSParameters, ChromaSubsampling, TiffCompression, TiffDeflateLevel};
@@ -695,6 +696,15 @@ fn output_overwrites_input(input: &Path, output: &Path) -> bool {
             true
         }
     }
+}
+
+pub fn validate_output_folder(options: &OptionsPayload) -> Result<(), CommandError> {
+    if !options.output_options.same_folder_as_input
+        && !Path::new(&options.output_options.output_folder).is_absolute()
+    {
+        return Err(CommandError::InvalidOutputFolder);
+    }
+    Ok(())
 }
 #[cfg(test)]
 mod tests;

@@ -146,3 +146,87 @@ fn no_answer_when_the_base_folder_is_not_a_prefix_of_the_input() {
         None
     );
 }
+
+// `validate_output_folder` answers: is the output folder something we can
+// safely write into? An empty or relative folder would be resolved against the
+// process CWD, so files would land wherever the app happened to be started.
+// The folder only matters when the output does not go next to the input.
+fn is_invalid_output_folder(result: Result<(), CommandError>) -> bool {
+    matches!(result, Err(CommandError::InvalidOutputFolder))
+}
+
+#[test]
+fn output_folder_accepts_an_absolute_path() {
+    let folder = under_cwd("out").display().to_string();
+    let options = options(json!({ "output_folder": folder }));
+
+    assert!(validate_output_folder(&options).is_ok());
+}
+
+// The folder is created later, when the first file is written. Validation
+// must neither require it to exist nor create it for a run that may not start.
+#[test]
+fn output_folder_accepts_a_missing_absolute_path_without_creating_it() {
+    let folder = under_cwd("target/does-not-exist-validate-output-folder");
+    assert!(!folder.exists(), "fixture folder must not exist");
+    let options = options(json!({ "output_folder": folder.display().to_string() }));
+
+    assert!(validate_output_folder(&options).is_ok());
+    assert!(!folder.exists(), "validation must not create the folder");
+}
+
+// The store default before the user picks a folder.
+#[test]
+fn output_folder_rejects_an_empty_path() {
+    let options = options(json!({ "output_folder": "" }));
+
+    assert!(is_invalid_output_folder(validate_output_folder(&options)));
+}
+
+#[test]
+fn output_folder_rejects_a_blank_path() {
+    let options = options(json!({ "output_folder": "   " }));
+
+    assert!(is_invalid_output_folder(validate_output_folder(&options)));
+}
+
+#[test]
+fn output_folder_rejects_relative_paths() {
+    for folder in ["out", "./out", "../out", "."] {
+        let options = options(json!({ "output_folder": folder }));
+
+        assert!(
+            is_invalid_output_folder(validate_output_folder(&options)),
+            "{folder:?} should be rejected"
+        );
+    }
+}
+
+// On Windows these look rooted but still depend on the current drive or on the
+// current directory of a drive, so they are relative for our purposes.
+#[cfg(windows)]
+#[test]
+fn output_folder_rejects_windows_paths_without_a_drive_or_a_root() {
+    for folder in [r"\out", r"C:out", "/out"] {
+        let options = options(json!({ "output_folder": folder }));
+
+        assert!(
+            is_invalid_output_folder(validate_output_folder(&options)),
+            "{folder:?} should be rejected"
+        );
+    }
+}
+
+// With "same folder as input" the output folder field is disabled in the UI
+// and ignored by `determine_output_directory`, so whatever it holds is fine.
+#[test]
+fn output_folder_is_ignored_when_writing_next_to_the_input() {
+    for folder in ["", "out"] {
+        let options = options(json!({ "output_folder": folder, "same_folder_as_input": true }));
+
+        assert!(
+            validate_output_folder(&options).is_ok(),
+            "{folder:?} should be ignored"
+        );
+    }
+}
