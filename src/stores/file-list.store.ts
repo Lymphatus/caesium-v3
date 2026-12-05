@@ -23,7 +23,7 @@ interface FileListStore {
   totalFiles: number;
   importProgress: number;
   isListLoading: boolean;
-  selectedItems: CImage[];
+  selectedItems: string[];
   isCompressing: boolean;
   isCompressionPaused: boolean;
   isCompressionCancelling: boolean;
@@ -40,7 +40,7 @@ interface FileListStore {
   setTotalFiles: (totalFiles: number) => void;
   setImportProgress: (progress: number) => void;
   setIsListLoading: (isListLoading: boolean) => void;
-  setSelectedItems: (items: CImage[]) => void;
+  setSelectedItems: (items: string[]) => void;
   setIsCompressing: (isCompressing: boolean) => void;
   setIsCompressionPaused: (isCompressionPaused: boolean) => void;
   setIsCompressionCancelling: (isCompressionCancelling: boolean) => void;
@@ -55,6 +55,8 @@ interface FileListStore {
   updateList: (payload: FileListPayload) => void;
   filterList: (query: string) => void;
   finishCompression: () => void;
+  removeItems: (ids: string[]) => Promise<void>;
+  clearList: () => Promise<void>;
 }
 
 const useFileListStore = create<FileListStore>()(
@@ -93,7 +95,7 @@ const useFileListStore = create<FileListStore>()(
           setTotalFiles: (totalFiles: number) => set({ totalFiles }),
           setImportProgress: (progress: number) => set({ importProgress: progress }),
           setIsListLoading: (isListLoading: boolean) => set({ isListLoading }),
-          setSelectedItems: (items: CImage[]) => set({ selectedItems: items }),
+          setSelectedItems: (items: string[]) => set({ selectedItems: items }),
           setIsCompressing: (isCompressing: boolean) => set({ isCompressing }),
           setIsCompressionCancelling: (isCompressionCancelling: boolean) => set({ isCompressionCancelling }),
           setIsCompressionPaused: (isCompressionPaused: boolean) => set({ isCompressionPaused }),
@@ -203,6 +205,22 @@ const useFileListStore = create<FileListStore>()(
             useUIStore.getState().setCompressionProgressDialogMinimized(false);
             await execPostCompressionAction(useSettingsStore.getState().postCompressionAction);
           },
+          removeItems: async (ids: string[]) => {
+            return invokeBackend<FileListPayload>('remove_items_from_list', { keys: ids })
+              .then((payload) => {
+                get().updateList(payload);
+                get().setSelectedItems(get().selectedItems.filter((el) => !ids.includes(el)));
+              })
+              .catch(() => {}); //TODO Log
+          },
+          clearList: async () => {
+            return invokeBackend<FileListPayload>('clear_list')
+              .then((payload: FileListPayload) => {
+                get().updateList(payload);
+                set({ selectedItems: [] });
+              })
+              .catch(() => {}); //TODO Log
+          },
         }),
         {
           name: 'file-list-store',
@@ -226,12 +244,4 @@ useFileListStore.subscribe(
   },
 );
 
-useFileListStore.subscribe(
-  (state) => state.fileList,
-  async (fileList) => {
-    if (fileList.length === 0) {
-      useFileListStore.getState().setSelectedItems([]);
-    }
-  },
-);
 export default useFileListStore;

@@ -47,11 +47,12 @@ pub fn remove_items_from_list(
     let state = app.state::<Mutex<AppData>>();
     let mut state = state.lock()?;
 
-    if keys.len() == state.file_list.full_len() {
+    state.file_list.remove_ids(&keys);
+
+    if state.file_list.full_len() == 0 {
         return remove_all_items_from_list(&mut state);
     }
 
-    state.file_list.remove_ids(&keys);
     state.compute_base_path()?;
 
     Ok(FileList {

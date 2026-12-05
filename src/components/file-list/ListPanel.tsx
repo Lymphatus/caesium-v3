@@ -5,25 +5,13 @@ import { useTranslation } from 'react-i18next';
 import useFileListStore from '@/stores/file-list.store.ts';
 import usePreviewStore from '@/stores/preview.store';
 import { Button } from '../ui/button';
-import { invokeBackend } from '@/utils/invoker';
-import { FileListPayload } from '@/types';
 import { useListLoading } from '@/hooks/useListLoading';
 
 function ListPanel() {
   const { t } = useTranslation();
   const { invokePreview } = usePreviewStore();
-  const { selectedItems, isCompressing, updateList, totalFiles } = useFileListStore();
+  const { selectedItems, isCompressing, totalFiles, removeItems, clearList } = useFileListStore();
   const { start: startLoading, stop: stopLoading } = useListLoading();
-
-  const onRemoveItemFromListPressed = async () => {
-    startLoading();
-    invokeBackend<FileListPayload>('remove_items_from_list', { keys: selectedItems.map((c) => c.id) })
-      .then((payload) => updateList(payload))
-      .finally(stopLoading);
-  };
-
-  const onClearPressed = async () =>
-    invokeBackend<FileListPayload>('clear_list').then((payload: FileListPayload) => updateList(payload));
 
   return (
     <div className="size-full rounded-2xl">
@@ -36,17 +24,24 @@ function ListPanel() {
               size="xs"
               title={t('actions.remove')}
               variant="destructive"
-              onClick={onRemoveItemFromListPressed}
+              onClick={() => {
+                startLoading();
+                removeItems(selectedItems).finally(stopLoading);
+              }}
             >
               <X></X>
               <span>{t('actions.remove')}</span>
+              {selectedItems.length > 0 && <span>&nbsp;({selectedItems.length})</span>}
             </Button>
             <Button
               disabled={totalFiles === 0 || isCompressing}
               size="xs"
               title={t('actions.clear')}
               variant="destructive"
-              onClick={onClearPressed}
+              onClick={() => {
+                startLoading();
+                clearList().finally(stopLoading);
+              }}
             >
               <Trash2></Trash2>
               <span>{t('actions.clear')}</span>
@@ -60,7 +55,7 @@ function ListPanel() {
               disabled={selectedItems.length === 0 || isCompressing}
               size="xs"
               variant="ghost"
-              onClick={() => invokePreview(selectedItems.map((c) => c.id))}
+              onClick={() => invokePreview(selectedItems)}
             >
               <Search></Search>
               <span>{t('actions.preview')}</span>

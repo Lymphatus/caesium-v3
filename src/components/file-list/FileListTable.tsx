@@ -85,6 +85,7 @@ function FileListTable() {
     currentSorting,
     updateList,
     isCompressing,
+    removeItems,
   } = useFileListStore();
   const { setCurrentPreviewedCImage, invokePreview, currentPreviewedCImage } = usePreviewStore();
   const { t } = useTranslation();
@@ -100,18 +101,23 @@ function FileListTable() {
       .finally(stopLoading);
   };
 
-  const allSelected = fileList.length > 0 && selectedItems.length === fileList.length;
-  const someSelected = selectedItems.length > 0 && !allSelected;
+  const allSelected = fileList.length > 0 && fileList.every((cimage) => selectedItems.includes(cimage.id));
+  const someSelected = !allSelected && fileList.some((cimage) => selectedItems.includes(cimage.id));
 
   const toggleAll = (checked: boolean | 'indeterminate') => {
-    setSelectedItems(checked === true ? [...fileList] : []);
+    if (checked === true) {
+      setSelectedItems(Array.from(new Set([...selectedItems, ...fileList.map((cimage) => cimage.id)])));
+    } else {
+      const listIds = fileList.map((cimage) => cimage.id);
+      setSelectedItems(selectedItems.filter((id) => !listIds.includes(id)));
+    }
   };
 
-  const toggleRow = (cImage: CImage, checked: boolean | 'indeterminate') => {
+  const toggleRow = (id: string, checked: boolean | 'indeterminate') => {
     if (checked === true) {
-      setSelectedItems([...selectedItems, cImage]);
+      setSelectedItems([...selectedItems, id]);
     } else {
-      setSelectedItems(selectedItems.filter((s) => s.id !== cImage.id));
+      setSelectedItems(selectedItems.filter((s) => s !== id));
     }
   };
 
@@ -163,7 +169,7 @@ function FileListTable() {
         </TableHeader>
         <TableBody>
           {fileList.map((cImage) => {
-            const isSelected = selectedItems.some((s) => s.id === cImage.id);
+            const isSelected = selectedItems.some((s) => s === cImage.id);
             const sizeChanged = cImage.compressed_size !== 0 && cImage.size !== cImage.compressed_size;
             const resolutionChanged =
               cImage.compressed_width !== 0 &&
@@ -182,7 +188,7 @@ function FileListTable() {
                     aria-label={`Select ${cImage.name}`}
                     checked={isSelected}
                     className="align-text-bottom"
-                    onCheckedChange={(v) => toggleRow(cImage, v)}
+                    onCheckedChange={(v) => toggleRow(cImage.id, v)}
                   />
                 </TableCell>
                 <TableCell>
@@ -238,9 +244,7 @@ function FileListTable() {
                       variant="destructive"
                       onClick={() => {
                         startLoading();
-                        invokeBackend<FileListPayload>('remove_items_from_list', { keys: [cImage.id] })
-                          .then((payload) => updateList(payload))
-                          .finally(stopLoading);
+                        removeItems([cImage.id]).finally(stopLoading);
                       }}
                     >
                       <X />
