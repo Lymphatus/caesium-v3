@@ -53,7 +53,9 @@ function CompressionProgressDialog() {
               <Progress
                 aria-label={setProgressLabel()}
                 value={
-                  isCompressionCancelling ? undefined : (compressionProgress.current / compressionProgress.total) * 100
+                  isCompressionCancelling || compressionProgress.total <= 0
+                    ? undefined
+                    : (compressionProgress.current / compressionProgress.total) * 100
                 }
               />
             </div>

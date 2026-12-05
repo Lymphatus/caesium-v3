@@ -58,7 +58,7 @@ function Footer() {
                 <Progress
                   aria-label="compressionProgress"
                   value={
-                    isCompressionCancelling
+                    isCompressionCancelling || compressionProgress.total <= 0
                       ? undefined
                       : (compressionProgress.current / compressionProgress.total) * 100
                   }
