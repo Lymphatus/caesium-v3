@@ -94,6 +94,7 @@
     "output_options": {
       "same_folder_as_input": "Stessa cartella dell'originale",
       "same_folder_as_input_warning": "Se selezionata senza un suffisso sovrascriverà in maniera permanente i file originali",
+      "select_output_folder_title": "Scegli dove salvare le immagini compresse",
       "keep_structure": "Mantieni struttura delle cartelle",
       "skip_if_output_is_bigger": "Salta se il risultato è più grande dell'originale",
       "move_original": "Sposta gli originali",

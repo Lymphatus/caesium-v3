@@ -562,6 +562,11 @@ pub fn resolve_output_path(
     )
 }
 
+pub fn is_missing_output_dir(options: &OptionsPayload) -> bool {
+    !options.output_options.same_folder_as_input
+        && !Path::new(options.output_options.output_folder.as_str()).is_absolute()
+}
+
 fn ensure_output_dir(output_directory: &Path) -> io::Result<()> {
     fs::create_dir_all(output_directory)?;
 

@@ -9,6 +9,9 @@ import useOutputOptionsStore from '@/stores/output-options.store.ts';
 import { execPostCompressionAction } from '@/services/post-compression-actions.ts';
 import { invokeBackend } from '@/utils/invoker.tsx';
 import useUIStore from '@/stores/ui.store.ts';
+import { isAbsolute } from '@tauri-apps/api/path';
+import { open } from '@tauri-apps/plugin-dialog';
+import i18next from 'i18next';
 
 export type SortDescriptor = { column: string; direction: 'ascending' | 'descending' };
 
@@ -45,7 +48,7 @@ interface FileListStore {
   updateFile: (id: string, updatedData: Partial<CImage>) => void;
   setCurrentSorting: (sorting: SortDescriptor) => void;
 
-  invokeCompress: (ids?: string[]) => void;
+  invokeCompress: (ids?: string[]) => Promise<void>;
   invokePauseCompression: () => void;
   invokeResumeCompression: () => void;
   invokeCancelCompression: () => void;
@@ -116,12 +119,33 @@ const useFileListStore = create<FileListStore>()(
               .getState()
               .setCurrentPage(totalPages === 0 ? 1 : Math.min(Math.max(1, get().currentPage), totalPages));
           },
-          invokeCompress: () => {
+          invokeCompress: async () => {
             if (get().isCompressing) {
               //TODO Return an error as this should never happen
               return;
             }
             set({ isCompressing: true });
+            try {
+              if (
+                !useOutputOptionsStore.getState().sameFolderAsInput &&
+                !(await isAbsolute(useOutputOptionsStore.getState().outputFolder))
+              ) {
+                const folder = await open({
+                  directory: true,
+                  multiple: false,
+                  title: i18next.t('compression_options.output_options.select_output_folder_title'),
+                });
+                if (!folder) {
+                  set({ isCompressing: false });
+                  return;
+                }
+                useOutputOptionsStore.getState().setOutputFolder(folder);
+              }
+            } catch {
+              set({ isCompressing: false });
+              return;
+            }
+
             invokeBackend('compress', {
               options: {
                 compression_options: useCompressionOptionsStore.getState().getCompressionOptions(),

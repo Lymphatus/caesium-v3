@@ -146,3 +146,88 @@ fn no_answer_when_the_base_folder_is_not_a_prefix_of_the_input() {
         None
     );
 }
+
+// `is_missing_output_dir` answers: must a run be refused for lack of an output folder?
+// Without "same folder as input" the output folder must be absolute, otherwise
+// files land relative to the process working directory (BETA_REVIEW point 4).
+
+#[test]
+fn output_dir_accepts_an_absolute_folder() {
+    let folder = under_cwd("out").display().to_string();
+    assert!(!is_missing_output_dir(&options(
+        json!({ "output_folder": folder })
+    )));
+}
+
+#[test]
+fn output_dir_rejects_an_empty_folder() {
+    assert!(is_missing_output_dir(&options(
+        json!({ "output_folder": "" })
+    )));
+}
+
+#[test]
+fn output_dir_rejects_a_blank_folder() {
+    assert!(is_missing_output_dir(&options(
+        json!({ "output_folder": "   " })
+    )));
+}
+
+#[test]
+fn output_dir_rejects_a_relative_folder() {
+    assert!(is_missing_output_dir(&options(
+        json!({ "output_folder": "out" })
+    )));
+}
+
+#[cfg(windows)]
+#[test]
+fn output_dir_rejects_a_drive_relative_folder() {
+    // `C:out` is relative to the current directory of drive C.
+    assert!(is_missing_output_dir(&options(
+        json!({ "output_folder": "C:out" })
+    )));
+}
+
+#[cfg(windows)]
+#[test]
+fn output_dir_rejects_a_root_relative_folder() {
+    // `\out` is relative to the root of the current drive.
+    assert!(is_missing_output_dir(&options(
+        json!({ "output_folder": r"\out" })
+    )));
+}
+
+#[test]
+fn output_dir_is_ignored_when_writing_next_to_the_input() {
+    for folder in ["", "   ", "out"] {
+        let options = options(json!({ "output_folder": folder, "same_folder_as_input": true }));
+        assert!(
+            !is_missing_output_dir(&options),
+            "folder {folder:?} should be ignored"
+        );
+    }
+}
+
+// Whatever the validation accepts must be what the writer actually uses: an
+// accepted folder has to resolve to an absolute output directory.
+#[test]
+fn an_accepted_output_dir_resolves_to_an_absolute_path() {
+    let absolute = under_cwd("out").display().to_string();
+    let input = under_cwd("in/img.jpg");
+    for folder in [
+        absolute.clone(),
+        format!(" {absolute}"),
+        format!("{absolute} "),
+    ] {
+        let options = options(json!({ "output_folder": folder }));
+        if is_missing_output_dir(&options) {
+            continue;
+        }
+        let (dir, _) = resolve_output_path(&input, &options, "").expect("resolvable");
+        assert!(
+            dir.is_absolute(),
+            "folder {folder:?} was accepted but resolves to {dir:?}"
+        );
+    }
+}

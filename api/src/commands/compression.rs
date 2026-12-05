@@ -1,6 +1,6 @@
 use crate::compressor::{
-    compress_cimage, preview_cimage, resolve_output_path, CompressionProgress, CompressionResult,
-    CompressionStatus, CompressionSummary, OptionsPayload,
+    compress_cimage, is_missing_output_dir, preview_cimage, resolve_output_path,
+    CompressionProgress, CompressionResult, CompressionStatus, CompressionSummary, OptionsPayload,
 };
 use crate::errors::CommandError;
 use crate::{AppData, CImage, ImageStatus};
@@ -85,6 +85,12 @@ pub async fn compress(
     let Some(_compressing) = status.begin() else {
         return Ok(()); // a run is already in flight
     };
+
+    if is_missing_output_dir(&options) {
+        return Err(CommandError::Generic(
+            "Select a valid output directory".into(),
+        ));
+    }
 
     match has_output_conflicts(&images, &options, &base_folder) {
         Some(false) => {}
