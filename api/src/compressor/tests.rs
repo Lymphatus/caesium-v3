@@ -433,3 +433,80 @@ fn png_input_with_png_output_is_compressed_in_quality_mode() {
     let bytes = output.expect("same-format PNG was not compressed");
     assert!(is_png(&bytes));
 }
+
+// --- JPEG progressive toggle -------------------------------------------------
+// libcaesium defaults `jpeg.progressive` to true, so a toggle that is never
+// copied into CSParameters silently produces progressive JPEGs for everyone.
+
+fn progressive_options(progressive: bool) -> OptionsPayload {
+    let mut payload = payload(false);
+    payload["compression_options"]["jpeg"]["progressive"] = progressive.into();
+    serde_json::from_value(payload).expect("valid options payload")
+}
+
+// The start-of-frame marker says how the scan is encoded: SOF0/SOF1 baseline,
+// SOF2 progressive. Walks the segments instead of searching the bytes, so a
+// 0xFFC2 inside some other segment cannot fool it.
+fn jpeg_frame_marker(bytes: &[u8]) -> Option<u8> {
+    let mut i = 2; // past SOI
+    while i + 4 <= bytes.len() {
+        if bytes[i] != 0xFF {
+            return None;
+        }
+        let marker = bytes[i + 1];
+        if matches!(marker, 0xC0..=0xCF) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+            return Some(marker);
+        }
+        let length = u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]) as usize;
+        i += 2 + length;
+    }
+    None
+}
+
+const SOF0_BASELINE: u8 = 0xC0;
+const SOF2_PROGRESSIVE: u8 = 0xC2;
+
+#[test]
+fn parse_compression_options_copies_the_progressive_toggle() {
+    let cimage = CImage::default();
+    for progressive in [true, false] {
+        let parameters = parse_compression_options(&progressive_options(progressive), &cimage);
+        assert_eq!(parameters.jpeg.progressive, progressive);
+    }
+}
+
+#[test]
+fn jpeg_is_baseline_when_progressive_is_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let cimage = write_fixture(dir.path(), "foto.jpg", image::ImageFormat::Jpeg);
+
+    let bytes = run_compression(&cimage, &progressive_options(false)).expect("compressed");
+
+    assert_eq!(jpeg_frame_marker(&bytes), Some(SOF0_BASELINE));
+}
+
+#[test]
+fn jpeg_is_progressive_when_progressive_is_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let cimage = write_fixture(dir.path(), "foto.jpg", image::ImageFormat::Jpeg);
+
+    let bytes = run_compression(&cimage, &progressive_options(true)).expect("compressed");
+
+    assert_eq!(jpeg_frame_marker(&bytes), Some(SOF2_PROGRESSIVE));
+}
+
+// The toggle must survive a conversion too: PNG → JPEG goes through
+// convert_in_memory, which builds the JPEG from the same CSParameters.
+#[test]
+fn png_converted_to_jpeg_is_baseline_when_progressive_is_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let cimage = write_fixture(dir.path(), "foto.png", image::ImageFormat::Png);
+    let mut payload = payload(false);
+    payload["compression_options"]["jpeg"]["progressive"] = false.into();
+    payload["output_options"]["output_format"] = "jpeg".into();
+    let options: OptionsPayload = serde_json::from_value(payload).expect("valid options payload");
+
+    let bytes = run_compression(&cimage, &options).expect("converted");
+
+    assert_eq!(jpeg_frame_marker(&bytes), Some(SOF0_BASELINE));
+}

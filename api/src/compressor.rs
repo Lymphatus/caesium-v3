@@ -431,6 +431,7 @@ fn parse_compression_options(options: &OptionsPayload, cimage: &CImage) -> CSPar
     let mut parameters = CSParameters::new();
 
     parameters.jpeg.optimize = options.compression_options.jpeg.optimize;
+    parameters.jpeg.progressive = options.compression_options.jpeg.progressive;
     parameters.png.optimize = options.compression_options.png.optimize;
     parameters.webp.lossless = options.compression_options.webp.lossless;
 
