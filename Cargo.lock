@@ -434,6 +434,7 @@ version = "3.0.0-alpha.2"
 dependencies = [
  "base16ct",
  "file-format",
+ "image",
  "imagesize",
  "indexmap 2.14.2",
  "kamadak-exif",

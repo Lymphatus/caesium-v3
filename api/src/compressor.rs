@@ -85,7 +85,7 @@ struct OutputOptions {
     keep_creation_date: bool,
     keep_last_modified_date: bool,
     keep_last_access_date: bool,
-    output_format: String, //TODO Create type
+    output_format: OutputFormat,
     suffix: String,
 }
 
@@ -135,6 +135,39 @@ enum ResizeMode {
     LongEdge,
     ShortEdge,
     Percentage,
+}
+
+#[derive(serde::Deserialize, serde::Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum OutputFormat {
+    Original,
+    #[serde(alias = "jpg")]
+    Jpeg,
+    Png,
+    Webp,
+    Tiff,
+}
+
+impl OutputFormat {
+    fn supported_type(self) -> Option<SupportedFileTypes> {
+        match self {
+            OutputFormat::Original => None,
+            OutputFormat::Jpeg => Some(SupportedFileTypes::Jpeg),
+            OutputFormat::Png => Some(SupportedFileTypes::Png),
+            OutputFormat::Webp => Some(SupportedFileTypes::WebP),
+            OutputFormat::Tiff => Some(SupportedFileTypes::Tiff),
+        }
+    }
+
+    fn extension(self) -> Option<&'static str> {
+        match self {
+            OutputFormat::Original => None,
+            OutputFormat::Jpeg => Some("jpg"),
+            OutputFormat::Png => Some("png"),
+            OutputFormat::Webp => Some("webp"),
+            OutputFormat::Tiff => Some("tif"),
+        }
+    }
 }
 
 const MAX_FILE_SIZE: u64 = 500 * 1024 * 1024;
@@ -506,15 +539,18 @@ fn perform_image_compression(
     let mut input_file_buffer = Vec::new();
     file.read_to_end(&mut input_file_buffer).unwrap(); //TODO
 
+    let input_type = supported_type_from_mime(&cimage.mime_type);
+    let target = options
+        .output_options
+        .output_format
+        .supported_type()
+        .filter(|t| Some(*t) != input_type);
+
     let compression_result_data = if options.compression_options.compression_mode == 1 {
         //SIZE
-        if options.output_options.output_format != "original" {
-            input_file_buffer = convert_in_memory(
-                input_file_buffer,
-                compression_parameters,
-                map_supported_formats(&options.output_options.output_format),
-            )
-            .unwrap(); // TODO
+        if let Some(t) = target {
+            input_file_buffer =
+                convert_in_memory(input_file_buffer, compression_parameters, t).ok()?
         }
         compress_to_size_in_memory(
             input_file_buffer,
@@ -522,16 +558,11 @@ fn perform_image_compression(
             options.compression_options.max_size_value * options.compression_options.max_size_unit,
             true,
         )
-    } else if options.compression_options.compression_mode == 0
-        && options.output_options.output_format != "original"
-    {
-        convert_in_memory(
-            input_file_buffer,
-            compression_parameters,
-            map_supported_formats(&options.output_options.output_format),
-        )
     } else {
-        compress_in_memory(input_file_buffer, compression_parameters)
+        match target {
+            Some(t) => convert_in_memory(input_file_buffer, compression_parameters, t),
+            None => compress_in_memory(input_file_buffer, compression_parameters),
+        }
     };
 
     compression_result_data.ok()
@@ -557,7 +588,7 @@ pub fn resolve_output_path(
         &PathBuf::from(base_folder),
         options.output_options.keep_folder_structure,
         &options.output_options.suffix,
-        &options.output_options.output_format,
+        options.output_options.output_format,
         options.output_options.same_folder_as_input,
     )
 }
@@ -587,16 +618,15 @@ fn compute_output_full_path(
     base_directory: &PathBuf,
     keep_structure: bool,
     suffix: &str,
-    format: &str,
+    format: OutputFormat,
     same_folder_as_input: bool,
 ) -> Option<(PathBuf, OsString)> {
-    let extension = if format == "original" {
-        input_file_path
+    let extension = match format.extension() {
+        Some(ext) => OsString::from(ext),
+        None => input_file_path
             .extension()
             .unwrap_or_default()
-            .to_os_string()
-    } else {
-        OsString::from(format)
+            .to_os_string(),
     };
 
     let base_name = input_file_path
@@ -647,16 +677,6 @@ fn parse_jpeg_chroma_subsampling(chroma_subsampling: &str) -> ChromaSubsampling 
     }
 }
 
-fn map_supported_formats(format: &str) -> SupportedFileTypes {
-    match format {
-        "jpg" => SupportedFileTypes::Jpeg,
-        "png" => SupportedFileTypes::Png,
-        "webp" => SupportedFileTypes::WebP,
-        "tiff" => SupportedFileTypes::Tiff,
-        _ => SupportedFileTypes::Unkn,
-    }
-}
-
 fn preserve_file_times(
     output_file: &File,
     original_file_metadata: &Metadata,
@@ -701,5 +721,17 @@ fn output_overwrites_input(input: &Path, output: &Path) -> bool {
         }
     }
 }
+
+fn supported_type_from_mime(mime_type: &str) -> Option<SupportedFileTypes> {
+    match mime_type {
+        "image/jpeg" => Some(SupportedFileTypes::Jpeg),
+        "image/png" => Some(SupportedFileTypes::Png),
+        "image/gif" => Some(SupportedFileTypes::Gif),
+        "image/webp" => Some(SupportedFileTypes::WebP),
+        "image/tiff" => Some(SupportedFileTypes::Tiff),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests;

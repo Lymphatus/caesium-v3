@@ -2,7 +2,11 @@ use super::*;
 use std::time::{Duration, SystemTime};
 
 fn options(keep_modified: bool) -> OptionsPayload {
-    serde_json::from_value(serde_json::json!({
+    serde_json::from_value(payload(keep_modified)).expect("valid options payload")
+}
+
+fn payload(keep_modified: bool) -> serde_json::Value {
+    serde_json::json!({
         "compression_options": {
             "jpeg": { "quality": 80, "chroma_subsampling": "auto", "progressive": true, "optimize": false, "preserve_icc": true },
             "png": { "quality": 80, "optimization_level": 3, "optimize": false },
@@ -25,8 +29,7 @@ fn options(keep_modified: bool) -> OptionsPayload {
             "keep_last_modified_date": keep_modified, "keep_last_access_date": false,
             "output_format": "original", "suffix": ""
         }
-    }))
-    .expect("valid options payload")
+    })
 }
 
 fn dir_entries(dir: &Path) -> Vec<OsString> {
@@ -250,4 +253,183 @@ fn does_not_overwrite_input_when_the_input_is_gone() {
     let input = dir.path().join("gone.jpg");
 
     assert!(!output_overwrites_input(&input, &output));
+}
+
+// --- output_format -----------------------------------------------------------
+// The format picked in the Output panel. The frontend sends the values of
+// OUTPUT_FORMAT in src/types.ts: original, jpeg, png, tiff, webp.
+
+const QUALITY: u32 = 0;
+const SIZE: u32 = 1;
+
+fn format_payload(output_format: &str, compression_mode: u32) -> serde_json::Value {
+    let mut payload = payload(false);
+    payload["output_options"]["output_format"] = output_format.into();
+    payload["compression_options"]["compression_mode"] = compression_mode.into();
+    payload
+}
+
+fn format_options(output_format: &str, compression_mode: u32) -> OptionsPayload {
+    serde_json::from_value(format_payload(output_format, compression_mode))
+        .expect("valid options payload")
+}
+
+#[test]
+fn output_format_accepts_every_value_the_frontend_sends() {
+    for format in ["original", "jpeg", "png", "tiff", "webp"] {
+        let result = serde_json::from_value::<OptionsPayload>(format_payload(format, QUALITY));
+        assert!(result.is_ok(), "{format}: {:?}", result.err());
+    }
+}
+
+// `jpg` is what the backend matched on before: keep accepting it.
+#[test]
+fn output_format_accepts_jpg_as_an_alias_of_jpeg() {
+    let result = serde_json::from_value::<OptionsPayload>(format_payload("jpg", QUALITY));
+    assert!(result.is_ok(), "{:?}", result.err());
+}
+
+// An unknown format must be refused when the payload arrives, not turn into
+// SupportedFileTypes::Unkn and fail every file one by one.
+#[test]
+fn output_format_rejects_unknown_values() {
+    for format in ["bmp", ""] {
+        let result = serde_json::from_value::<OptionsPayload>(format_payload(format, QUALITY));
+        assert!(result.is_err(), "{format:?} was accepted");
+    }
+}
+
+fn output_file_name(input: &str, output_format: &str) -> OsString {
+    let mut payload = format_payload(output_format, QUALITY);
+    payload["output_options"]["same_folder_as_input"] = true.into();
+    let options: OptionsPayload = serde_json::from_value(payload).expect("valid options payload");
+    let (_, name) = resolve_output_path(Path::new(input), &options, "").expect("resolvable");
+    name
+}
+
+#[test]
+fn output_file_name_takes_the_extension_of_the_chosen_format() {
+    let cases = [
+        ("jpeg", "foto.jpg"),
+        ("jpg", "foto.jpg"),
+        ("png", "foto.png"),
+        ("webp", "foto.webp"),
+        ("tiff", "foto.tif"),
+    ];
+    for (format, expected) in cases {
+        assert_eq!(
+            output_file_name("/in/foto.png", format),
+            OsString::from(expected),
+            "format {format}"
+        );
+    }
+}
+
+#[test]
+fn output_file_name_keeps_the_input_extension_as_is_for_original() {
+    assert_eq!(
+        output_file_name("/in/foto.JPEG", "original"),
+        OsString::from("foto.JPEG")
+    );
+}
+
+// --- conversion through perform_image_compression ----------------------------
+// Real images, encoded in memory by the `image` dev-dependency.
+
+fn write_fixture(dir: &Path, name: &str, format: image::ImageFormat) -> CImage {
+    let (width, height) = (64u32, 48u32);
+    let pixels = image::RgbImage::from_fn(width, height, |x, y| {
+        image::Rgb([(x * 4) as u8, (y * 5) as u8, 128])
+    });
+    let path = dir.join(name);
+    pixels.save_with_format(&path, format).unwrap();
+    let mime_type = match format {
+        image::ImageFormat::Jpeg => "image/jpeg",
+        image::ImageFormat::Png => "image/png",
+        other => panic!("no fixture for {other:?}"),
+    };
+    CImage {
+        id: name.to_string(),
+        name: name.to_string(),
+        path: path.display().to_string(),
+        directory: dir.display().to_string(),
+        mime_type: mime_type.to_string(),
+        size: fs::metadata(&path).unwrap().len(),
+        width: width as usize,
+        height: height as usize,
+        ..CImage::default()
+    }
+}
+
+fn run_compression(cimage: &CImage, options: &OptionsPayload) -> Option<Vec<u8>> {
+    let mut parameters = parse_compression_options(options, cimage);
+    perform_image_compression(cimage, options, &mut parameters)
+}
+
+fn is_jpeg(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+}
+
+fn is_png(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+}
+
+#[test]
+fn converts_png_to_jpeg_in_quality_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let cimage = write_fixture(dir.path(), "foto.png", image::ImageFormat::Png);
+
+    let output = run_compression(&cimage, &format_options("jpeg", QUALITY));
+
+    let bytes = output.expect("conversion to JPEG failed");
+    assert!(is_jpeg(&bytes));
+}
+
+#[test]
+fn converts_png_to_jpeg_in_size_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let cimage = write_fixture(dir.path(), "foto.png", image::ImageFormat::Png);
+
+    let output = run_compression(&cimage, &format_options("jpeg", SIZE));
+
+    let bytes = output.expect("conversion to JPEG failed");
+    assert!(is_jpeg(&bytes));
+}
+
+// libcaesium refuses to convert to the format the input already has (error
+// 10407, "Cannot convert to the same format"). A mixed list converted to JPEG
+// contains JPEGs too: those must simply be compressed.
+#[test]
+fn jpeg_input_with_jpeg_output_is_compressed_in_quality_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let cimage = write_fixture(dir.path(), "foto.jpg", image::ImageFormat::Jpeg);
+
+    let output = run_compression(&cimage, &format_options("jpeg", QUALITY));
+
+    let bytes = output.expect("same-format JPEG was not compressed");
+    assert!(is_jpeg(&bytes));
+}
+
+#[test]
+fn jpeg_input_with_jpeg_output_is_compressed_in_size_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let cimage = write_fixture(dir.path(), "foto.jpg", image::ImageFormat::Jpeg);
+
+    let output = run_compression(&cimage, &format_options("jpeg", SIZE));
+
+    let bytes = output.expect("same-format JPEG was not compressed");
+    assert!(is_jpeg(&bytes));
+}
+
+// Same trap, already there before the JPEG fix: it was only hidden for JPEG
+// because that conversion always failed.
+#[test]
+fn png_input_with_png_output_is_compressed_in_quality_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let cimage = write_fixture(dir.path(), "foto.png", image::ImageFormat::Png);
+
+    let output = run_compression(&cimage, &format_options("png", QUALITY));
+
+    let bytes = output.expect("same-format PNG was not compressed");
+    assert!(is_png(&bytes));
 }
