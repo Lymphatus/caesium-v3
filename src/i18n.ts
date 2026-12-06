@@ -3,6 +3,7 @@ import en_US from '@/i18n/en-US.json';
 import it_IT from '@/i18n/it-IT.json';
 import { initReactI18next } from 'react-i18next';
 import useSettingsStore from '@/stores/settings.store.ts';
+import { DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES } from '@/i18n/languages.ts';
 
 const language = useSettingsStore.getState().language;
 
@@ -18,7 +19,8 @@ const resources = {
 i18n.use(initReactI18next).init({
   resources,
   lng: language,
-  fallbackLng: 'en-US',
+  fallbackLng: DEFAULT_LANGUAGE,
+  supportedLngs: SUPPORTED_LANGUAGES.map((l) => l.key),
   interpolation: {
     escapeValue: false,
   },

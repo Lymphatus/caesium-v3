@@ -10,6 +10,7 @@ import { useState } from 'react';
 import i18n from 'i18next';
 import { showNotification } from '@/utils/notification-manager.ts';
 import { isInDevelopmentMode } from '@/utils/utils.ts';
+import { isSupportedLanguage, SUPPORTED_LANGUAGES } from '@/i18n/languages.ts';
 
 function GeneralSettings() {
   const { t } = useTranslation();
@@ -33,10 +34,6 @@ function GeneralSettings() {
     { key: THEME.SYSTEM, label: t('settings.theme_system') },
     { key: THEME.LIGHT, label: t('settings.theme_light') },
     { key: THEME.DARK, label: t('settings.theme_dark') },
-  ];
-  const languages = [
-    { key: 'en-US', label: 'English (United States)' },
-    { key: 'it-IT', label: 'Italiano' },
   ];
 
   const [usageStatsDialogOpen, setUsageStatsDialogOpen] = useState(false);
@@ -64,8 +61,9 @@ function GeneralSettings() {
             <Select
               value={language}
               onValueChange={async (value) => {
+                if (!isSupportedLanguage(value)) return;
                 await i18n.changeLanguage(value, () => {
-                  setLanguage(value || 'en-US');
+                  setLanguage(value);
                 });
               }}
             >
@@ -73,7 +71,7 @@ function GeneralSettings() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {languages.map((t) => (
+                {SUPPORTED_LANGUAGES.map((t) => (
                   <SelectItem key={t.key} value={t.key}>
                     {t.label}
                   </SelectItem>

@@ -3,15 +3,16 @@ import { load } from '@tauri-apps/plugin-store';
 import { DIRECT_IMPORT_ACTION, POST_COMPRESSION_ACTION, THEME } from '@/types.ts';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { app, path } from '@tauri-apps/api';
-import { platform } from '@tauri-apps/plugin-os';
+import { locale, platform } from '@tauri-apps/plugin-os';
 import { setDocumentTheme } from '@/utils/utils.ts';
 import { invokeBackend } from '@/utils/invoker.tsx';
 import { isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
 import { debug } from '@tauri-apps/plugin-log';
+import { isSupportedLanguage, Language, languageFromLocale } from '@/i18n/languages.ts';
 
 interface SettingsOptionsStore {
   theme: THEME;
-  language: string;
+  language: Language;
   checkUpdatesAtStartup: boolean;
   promptBeforeExit: boolean;
   skipMessagesAndDialogs: boolean;
@@ -25,7 +26,7 @@ interface SettingsOptionsStore {
   allowNotifications: boolean;
 
   setTheme: (theme: THEME) => void;
-  setLanguage: (language: string) => void;
+  setLanguage: (language: Language) => void;
   setCheckUpdatesAtStartup: (checkUpdatesAtStartup: boolean) => void;
   setPromptBeforeExit: (promptBeforeExit: boolean) => void;
   setSkipMessagesAndDialogs: (skipMessagesAndDialogs: boolean) => void;
@@ -45,12 +46,13 @@ if (platform() === 'windows') {
 }
 
 const settings = await load(configPath);
-const preferences = (await settings.get('settings')) || {};
+const preferences = (await settings.get<Partial<SettingsOptionsStore>>('settings')) || {};
 const maxThreads = (await invokeBackend<number>('get_max_threads')) || 1;
+const systemLanguage: Language = languageFromLocale(await locale());
 
 const defaultOptions = {
   theme: THEME.SYSTEM,
-  language: 'en', // TODO
+  language: systemLanguage,
   checkUpdatesAtStartup: true,
   promptBeforeExit: false,
   skipMessagesAndDialogs: false,
@@ -68,8 +70,9 @@ const useSettingsStore = create<SettingsOptionsStore>()(
     ...defaultOptions,
     ...preferences,
     maxThreads: maxThreads,
+    language: isSupportedLanguage(preferences.language) ? preferences.language : systemLanguage,
     setTheme: (theme: THEME) => set({ theme }),
-    setLanguage: (language: string) => set({ language }),
+    setLanguage: (language: Language) => set({ language }),
     setCheckUpdatesAtStartup: (checkUpdatesAtStartup: boolean) => set({ checkUpdatesAtStartup }),
     setPromptBeforeExit: (promptBeforeExit: boolean) => set({ promptBeforeExit }),
     setSkipMessagesAndDialogs: (skipMessagesAndDialogs: boolean) => set({ skipMessagesAndDialogs }),
