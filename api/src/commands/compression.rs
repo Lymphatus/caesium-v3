@@ -234,25 +234,33 @@ pub async fn preview(
     ids: Vec<String>,
     options: OptionsPayload,
     threads: usize,
-) {
-    rayon::ThreadPoolBuilder::new().num_threads(max(threads, 1));
+) -> Result<(), CommandError> {
+    let max_threads = max(threads, 1);
     let state = app.state::<Mutex<AppData>>();
-    let state = state.lock().unwrap(); //TODO
+    let state = state.lock()?;
 
     let images: Vec<CImage> = ids
         .iter()
-        .map(|id| state.file_list.get(id.as_str()).cloned().unwrap())
+        .map(|id| state.file_list.get(id.as_str()).cloned().unwrap()) //TODO
         .collect();
 
     drop(state);
 
-    images.par_iter().for_each(|cimage| {
-        let result = preview_cimage(&app, cimage, &options);
-        let state = app.state::<Mutex<AppData>>();
-        let mut state = state.lock().unwrap(); //TODO
-        state.file_list.replace(result.clone().cimage);
-        app.emit("fileList:updateCImage", result).unwrap(); //TODO
+    let thread_pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(max_threads)
+        .build()?;
+
+    thread_pool.install(|| {
+        images.par_iter().for_each(|cimage| {
+            let result = preview_cimage(&app, cimage, &options);
+            let state = app.state::<Mutex<AppData>>();
+            let mut state = state.lock().unwrap(); //TODO
+            state.file_list.replace(result.clone().cimage);
+            app.emit("fileList:updateCImage", result).unwrap(); //TODO
+        });
     });
+
+    Ok(())
 }
 
 #[cfg(test)]
