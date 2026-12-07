@@ -115,3 +115,5 @@ fabric.properties
 
 CLAUDE.md
 .claude/
+# TypeScript incremental build info
+*.tsbuildinfo
