@@ -242,6 +242,7 @@ function AdvancedImportDialog() {
                 disabled={!sizeFilter || isValidationInProgress}
                 size="sm"
                 value={sizeFilterValue}
+                min={0}
                 onValueChange={(v) => setSizeFilterValue(v)}
               />
               <Select

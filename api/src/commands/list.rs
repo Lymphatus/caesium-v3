@@ -12,8 +12,8 @@ use tauri_plugin_dialog::FilePath;
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 pub struct AdvancedImportDialogSizeFilter {
     enabled: bool,
-    value: i32,
-    unit: i32,
+    value: f64,
+    unit: u64,
     pattern: String,
 }
 
@@ -194,8 +194,8 @@ fn is_valid_for_advanced_import(path: &Path, filter: &AdvancedImportDialogFilter
 
     if filter.size.enabled {
         if let Ok(metadata) = path.metadata() {
-            let file_size = metadata.len() as i64;
-            let size_limit = (filter.size.value * filter.size.unit) as i64;
+            let file_size = metadata.len();
+            let size_limit = (filter.size.value * filter.size.unit as f64) as u64;
             let has_valid_size = match filter.size.pattern.as_ref() {
                 "greater_than" => file_size > size_limit,
                 "equal_to" => file_size == size_limit,
@@ -207,3 +207,6 @@ fn is_valid_for_advanced_import(path: &Path, filter: &AdvancedImportDialogFilter
     }
     is_valid
 }
+
+#[cfg(test)]
+mod tests;
