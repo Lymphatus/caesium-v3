@@ -12,6 +12,10 @@ export function getSavedPercentage(oldSize: number, newSize: number) {
   return Math.round(((oldSize - newSize) / oldSize) * 100);
 }
 
+export function clamp(n: number, min: number, max: number) {
+  return Math.min(Math.max(n, min), max);
+}
+
 export function setDocumentTheme(theme: THEME) {
   if (theme === THEME.DARK) {
     document.documentElement.classList.remove('light');
