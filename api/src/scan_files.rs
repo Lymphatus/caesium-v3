@@ -58,12 +58,18 @@ fn is_valid(entry: &Path) -> bool {
     entry.exists() && entry.is_file() && is_filetype_supported(entry)
 }
 
-pub fn process_files(app: &tauri::AppHandle, file_paths: Vec<FilePath>, recursive: bool) {
+pub fn process_files(
+    app: &tauri::AppHandle,
+    file_paths: Vec<FilePath>,
+    recursive: bool,
+    filter: impl Fn(&Path) -> bool,
+) {
     app.emit("fileImporter:importStarted", ()).unwrap(); //TODO
     let state = app.state::<Mutex<AppData>>();
     let mut state = state.lock().unwrap();
     let original_list_length = state.file_list.len();
-    let (base_folder, imported_files) = scan_files(&file_paths, state.base_path.clone(), recursive);
+    let (base_folder, imported_files) =
+        scan_files(&file_paths, state.base_path.clone(), recursive, filter);
 
     state.base_path = base_folder;
 
@@ -122,6 +128,7 @@ pub fn scan_files(
     args: &[FilePath],
     initial_base_path: Option<PathBuf>,
     recursive: bool,
+    filter: impl Fn(&Path) -> bool,
 ) -> (Option<PathBuf>, Vec<PathBuf>) {
     if args.is_empty() {
         return (initial_base_path, vec![]);
@@ -138,7 +145,7 @@ pub fn scan_files(
             }
             for entry in walk_dir.into_iter().filter_map(|e| e.ok()) {
                 let path = entry.into_path();
-                if is_valid(&path) {
+                if is_valid(&path) && filter(&path) {
                     base_path = match compute_base_path(&path, base_path.clone()) {
                         Some(p) => Some(p),
                         None => continue,
@@ -146,7 +153,7 @@ pub fn scan_files(
                     files.push(path);
                 }
             }
-        } else if is_valid(&input) {
+        } else if is_valid(&input) && filter(&input) {
             base_path = match compute_base_path(&input, base_path.clone()) {
                 Some(p) => Some(p),
                 None => continue,
@@ -267,3 +274,6 @@ pub fn get_real_resolution(file: &Path, mime_type: &str) -> (usize, usize) {
 
     (width, height)
 }
+
+#[cfg(test)]
+mod tests;

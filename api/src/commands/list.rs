@@ -36,7 +36,7 @@ pub fn add_from_drop(app: tauri::AppHandle, files_or_folders: Vec<String>, recur
         .iter()
         .map(|f| FilePath::from(PathBuf::from(f)))
         .collect();
-    process_files(&app, entries, recursive)
+    process_files(&app, entries, recursive, |_| true)
 }
 
 #[tauri::command]
@@ -143,7 +143,7 @@ pub fn add_from_advanced_import(
     recursive: bool,
     filter: AdvancedImportDialogFilter,
 ) -> Result<(), CommandError> {
-    let mut validated_file_list = Vec::new();
+    let mut file_list = Vec::new();
     let regex = if filter.pattern.trim().is_empty() {
         None
     } else {
@@ -169,14 +169,8 @@ pub fn add_from_advanced_import(
                         let line_path = PathBuf::from(line.trim())
                             .canonicalize()
                             .unwrap_or_default();
-                        if line_path.exists()
-                            && is_valid_for_advanced_import(
-                                &line_path,
-                                regex.as_ref(),
-                                &filter.size,
-                            )
-                        {
-                            validated_file_list.push(FilePath::from(line_path));
+                        if line_path.exists() {
+                            file_list.push(FilePath::from(line_path));
                         }
                     }
                 }
@@ -184,17 +178,17 @@ pub fn add_from_advanced_import(
             }
         }
 
-        if is_valid_for_advanced_import(&path, regex.as_ref(), &filter.size) {
-            validated_file_list.push(FilePath::from(path));
-        }
+        file_list.push(FilePath::from(path));
     }
 
     app.emit("advancedImport:listValidationFinished", ())?; //TODO
 
-    if validated_file_list.is_empty() {
+    if file_list.is_empty() {
         return Ok(());
     }
-    process_files(&app, validated_file_list, recursive);
+
+    let filter_fn = |p: &Path| is_valid_for_advanced_import(p, regex.as_ref(), &filter.size);
+    process_files(&app, file_list, recursive, filter_fn);
 
     Ok(())
 }

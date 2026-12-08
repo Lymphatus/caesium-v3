@@ -237,3 +237,70 @@ fn size_filter_accepts_a_decimal_value() {
         &size_filter(json!(1.3), json!(MB), "less_than")
     ));
 }
+
+// --- Folders: the filter reaches the files inside (review point 8, second bullet) ---
+//
+// add_from_advanced_import hands scan_files the same predicate built here.
+
+fn png_at(path: &Path) -> PathBuf {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    image::RgbImage::new(4, 4)
+        .save_with_format(path, image::ImageFormat::Png)
+        .unwrap();
+    path.to_path_buf()
+}
+
+fn scan_with(
+    folder: &Path,
+    name_regex: Option<&Regex>,
+    size: &AdvancedImportDialogSizeFilter,
+) -> Vec<PathBuf> {
+    let args = vec![FilePath::from(folder.to_path_buf())];
+    let (_, mut files) = crate::scan_files::scan_files(&args, None, true, |p: &Path| {
+        is_valid_for_advanced_import(p, name_regex, size)
+    });
+    files.sort();
+    files
+}
+
+// The folder name does not match `.*\.png`, its files do.
+#[test]
+fn pattern_is_matched_against_the_files_in_a_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Photos");
+    let png = png_at(&folder.join("a.png"));
+
+    let files = scan_with(&folder, Some(&regex(r".*\.png")), &no_size_filter());
+
+    assert_eq!(files, vec![png]);
+}
+
+// On Windows a folder's metadata length is 0, so "greater than" used to drop
+// the whole folder.
+#[test]
+fn size_filter_is_checked_on_the_files_in_a_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Photos");
+    let png = png_at(&folder.join("a.png"));
+
+    let files = scan_with(
+        &folder,
+        None,
+        &size_filter(json!(1), json!(1), "greater_than"),
+    );
+
+    assert_eq!(files, vec![png]);
+}
+
+// The folder name matches `photos`, the file inside does not: the folder name
+// no longer lets its content through.
+#[test]
+fn pattern_excludes_files_in_a_matching_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("photos");
+    png_at(&folder.join("a.png"));
+
+    let files = scan_with(&folder, Some(&regex("photos")), &no_size_filter());
+
+    assert!(files.is_empty(), "{files:?}");
+}

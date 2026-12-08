@@ -14,7 +14,7 @@ pub fn open_import_folder_dialog(app: tauri::AppHandle, recursive: bool) {
             None => return,
         };
 
-        process_files(&app, folders, recursive);
+        process_files(&app, folders, recursive, |_| true);
     })
 }
 #[tauri::command]
@@ -33,7 +33,7 @@ pub fn open_import_files_dialog(app: tauri::AppHandle) {
             Some(a) => a,
             None => return,
         };
-        process_files(&app, files, false);
+        process_files(&app, files, false, |_| true);
     });
 }
 
