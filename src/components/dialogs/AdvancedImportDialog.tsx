@@ -269,7 +269,7 @@ function AdvancedImportDialog() {
             <Input
               disabled={isValidationInProgress}
               id="input-filename-pattern"
-              placeholder=".*\.jpg|.*\.png"
+              placeholder="\.(jpg|png)$"
               value={filenamePattern}
               onChange={(e) => setFilenamePattern(e.target.value)}
             />
