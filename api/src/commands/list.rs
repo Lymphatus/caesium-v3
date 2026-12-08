@@ -144,35 +144,50 @@ pub fn add_from_advanced_import(
     filter: AdvancedImportDialogFilter,
 ) -> Result<(), CommandError> {
     let mut validated_file_list = Vec::new();
-    files.iter().for_each(|f| {
+    let regex = if filter.pattern.trim().is_empty() {
+        None
+    } else {
+        Some(Regex::new(&filter.pattern).map_err(|e| CommandError::Generic(Box::new(e)))?)
+    };
+
+    for f in &files {
         let path = PathBuf::from(f);
         if !path.exists() {
-            return;
+            continue;
         }
+
         if path.is_file() {
             let file_format = get_file_mime_type(&path);
+
             if file_format.media_type() == "text/plain"
                 || file_format.media_type() == "application/octet-stream"
             {
                 if let Ok(file) = File::open(&path) {
                     let reader = BufReader::new(file);
+
                     for line in reader.lines().map_while(Result::ok) {
                         let line_path = PathBuf::from(line.trim())
                             .canonicalize()
                             .unwrap_or_default();
-                        if line_path.exists() && is_valid_for_advanced_import(&line_path, &filter) {
+                        if line_path.exists()
+                            && is_valid_for_advanced_import(
+                                &line_path,
+                                regex.as_ref(),
+                                &filter.size,
+                            )
+                        {
                             validated_file_list.push(FilePath::from(line_path));
                         }
                     }
                 }
-                return;
+                continue;
             }
         }
 
-        if is_valid_for_advanced_import(&path, &filter) {
+        if is_valid_for_advanced_import(&path, regex.as_ref(), &filter.size) {
             validated_file_list.push(FilePath::from(path));
         }
-    });
+    }
 
     app.emit("advancedImport:listValidationFinished", ())?; //TODO
 
@@ -184,28 +199,30 @@ pub fn add_from_advanced_import(
     Ok(())
 }
 
-fn is_valid_for_advanced_import(path: &Path, filter: &AdvancedImportDialogFilter) -> bool {
-    let mut is_valid = false;
-    if !filter.pattern.is_empty() {
-        let regex = Regex::new(filter.pattern.as_ref()).unwrap(); //TODO
+fn is_valid_for_advanced_import(
+    path: &Path,
+    name_regex: Option<&Regex>,
+    size: &AdvancedImportDialogSizeFilter,
+) -> bool {
+    let name_is_valid = name_regex.is_none_or(|r| {
         let filename = path.file_name().unwrap_or("".as_ref());
-        is_valid = regex.is_match(filename.to_str().unwrap_or(""));
-    }
-
-    if filter.size.enabled {
-        if let Ok(metadata) = path.metadata() {
-            let file_size = metadata.len();
-            let size_limit = (filter.size.value * filter.size.unit as f64) as u64;
-            let has_valid_size = match filter.size.pattern.as_ref() {
-                "greater_than" => file_size > size_limit,
-                "equal_to" => file_size == size_limit,
-                "less_than" => file_size < size_limit,
-                _ => false,
-            };
-            is_valid = is_valid && has_valid_size;
-        }
-    }
-    is_valid
+        r.is_match(filename.to_str().unwrap_or(""))
+    });
+    let size_is_valid = !size.enabled
+        || match path.metadata() {
+            Ok(metadata) => {
+                let file_size = metadata.len();
+                let size_limit = (size.value * size.unit as f64) as u64;
+                match size.pattern.as_ref() {
+                    "greater_than" => file_size > size_limit,
+                    "equal_to" => file_size == size_limit,
+                    "less_than" => file_size < size_limit,
+                    _ => false,
+                }
+            }
+            Err(_e) => false, //TODO Maybe add a log
+        };
+    name_is_valid && size_is_valid
 }
 
 #[cfg(test)]

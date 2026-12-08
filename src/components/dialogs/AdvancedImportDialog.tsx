@@ -281,20 +281,23 @@ function AdvancedImportDialog() {
               disabled={importList.size === 0}
               onClick={async () => {
                 setIsValidationInProgress(true);
-                await invokeBackend('add_from_advanced_import', {
-                  files: [...importList],
-                  recursive: scanSubfolders,
-                  filter: {
-                    pattern: filenamePattern,
-                    size: {
-                      enabled: sizeFilter,
-                      value: sizeFilterValue,
-                      unit: sizeFilterUnit,
-                      pattern: sizeFilterPattern,
+                try {
+                  await invokeBackend('add_from_advanced_import', {
+                    files: [...importList],
+                    recursive: scanSubfolders,
+                    filter: {
+                      pattern: filenamePattern,
+                      size: {
+                        enabled: sizeFilter,
+                        value: sizeFilterValue,
+                        unit: sizeFilterUnit,
+                        pattern: sizeFilterPattern,
+                      },
                     },
-                  },
-                });
-                setIsValidationInProgress(false);
+                  });
+                } finally {
+                  setIsValidationInProgress(false);
+                }
               }}
             >
               {isValidationInProgress ? (

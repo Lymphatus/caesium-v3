@@ -2,30 +2,145 @@ use super::*;
 use serde_json::json;
 use std::fs;
 
-// The filter as the advanced import dialog sends it. Units are the values of
-// FILE_SIZE_UNIT in src/types.ts: 1, 1_000, 1_000_000, 1_000_000_000.
-// The filename pattern is `.*` so that only the size filter decides: with an
-// empty pattern nothing is ever valid (review point 8, first bullet).
+// The size filter as the advanced import dialog sends it. Units are the values
+// of FILE_SIZE_UNIT in src/types.ts: 1, 1_000, 1_000_000, 1_000_000_000.
 fn size_filter(
     value: serde_json::Value,
     unit: serde_json::Value,
     pattern: &str,
-) -> AdvancedImportDialogFilter {
+) -> AdvancedImportDialogSizeFilter {
     serde_json::from_value(json!({
-        "pattern": ".*",
-        "size": { "enabled": true, "value": value, "unit": unit, "pattern": pattern }
+        "enabled": true, "value": value, "unit": unit, "pattern": pattern
     }))
-    .expect("valid advanced import filter")
+    .expect("valid size filter")
+}
+
+fn no_size_filter() -> AdvancedImportDialogSizeFilter {
+    AdvancedImportDialogSizeFilter::default()
+}
+
+fn regex(pattern: &str) -> Regex {
+    Regex::new(pattern).expect("valid regex")
 }
 
 const GB: u64 = 1_000_000_000;
 const MB: u64 = 1_000_000;
 
 fn file_of(dir: &Path, len: usize) -> PathBuf {
-    let path = dir.join("img.jpg");
+    named_file_of(dir, "img.jpg", len)
+}
+
+fn named_file_of(dir: &Path, name: &str, len: usize) -> PathBuf {
+    let path = dir.join(name);
     fs::write(&path, vec![0u8; len]).unwrap();
     path
 }
+
+// --- Filename pattern (review point 8, first bullet) ---
+
+// An empty pattern reaches the function as `None`: no name filter. Before the
+// fix nothing was ever imported with an empty pattern.
+#[test]
+fn no_pattern_and_no_size_filter_accepts_any_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = named_file_of(dir.path(), "photo.png", 10);
+
+    assert!(is_valid_for_advanced_import(&file, None, &no_size_filter()));
+}
+
+#[test]
+fn no_pattern_lets_the_size_filter_decide() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file_of(dir.path(), 2_000);
+
+    assert!(is_valid_for_advanced_import(
+        &file,
+        None,
+        &size_filter(json!(3), json!(1_000), "less_than")
+    ));
+    assert!(!is_valid_for_advanced_import(
+        &file,
+        None,
+        &size_filter(json!(1), json!(1_000), "less_than")
+    ));
+}
+
+#[test]
+fn pattern_filters_by_file_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let jpg = named_file_of(dir.path(), "photo.jpg", 10);
+    let png = named_file_of(dir.path(), "photo.png", 10);
+    let re = regex(r".*\.jpg");
+
+    assert!(is_valid_for_advanced_import(
+        &jpg,
+        Some(&re),
+        &no_size_filter()
+    ));
+    assert!(!is_valid_for_advanced_import(
+        &png,
+        Some(&re),
+        &no_size_filter()
+    ));
+}
+
+// The pattern is matched against the file name only, not the whole path.
+#[test]
+fn pattern_ignores_the_parent_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("jpg_folder");
+    fs::create_dir(&sub).unwrap();
+    let png = named_file_of(&sub, "photo.png", 10);
+
+    assert!(!is_valid_for_advanced_import(
+        &png,
+        Some(&regex("jpg")),
+        &no_size_filter()
+    ));
+}
+
+// Both filters must pass.
+#[test]
+fn pattern_and_size_filter_are_combined() {
+    let dir = tempfile::tempdir().unwrap();
+    let big_jpg = named_file_of(dir.path(), "big.jpg", 5_000);
+    let small_jpg = named_file_of(dir.path(), "small.jpg", 500);
+    let small_png = named_file_of(dir.path(), "small.png", 500);
+    let re = regex(r".*\.jpg");
+    let under_1kb = size_filter(json!(1), json!(1_000), "less_than");
+
+    assert!(is_valid_for_advanced_import(
+        &small_jpg,
+        Some(&re),
+        &under_1kb
+    ));
+    assert!(!is_valid_for_advanced_import(
+        &big_jpg,
+        Some(&re),
+        &under_1kb
+    ));
+    assert!(!is_valid_for_advanced_import(
+        &small_png,
+        Some(&re),
+        &under_1kb
+    ));
+}
+
+// With the size filter on, a file whose metadata cannot be read is skipped
+// instead of aborting the whole import.
+#[test]
+fn unreadable_metadata_fails_the_size_filter() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("gone.jpg");
+
+    assert!(!is_valid_for_advanced_import(
+        &missing,
+        None,
+        &size_filter(json!(1), json!(GB), "less_than")
+    ));
+}
+
+// --- Size filter ---
 
 #[test]
 fn small_file_is_less_than_one_gigabyte() {
@@ -34,6 +149,7 @@ fn small_file_is_less_than_one_gigabyte() {
 
     assert!(is_valid_for_advanced_import(
         &file,
+        None,
         &size_filter(json!(1), json!(GB), "less_than")
     ));
 }
@@ -48,6 +164,7 @@ fn small_file_is_less_than_three_gigabytes() {
 
     assert!(is_valid_for_advanced_import(
         &file,
+        None,
         &size_filter(json!(3), json!(GB), "less_than")
     ));
 }
@@ -59,6 +176,7 @@ fn small_file_is_not_greater_than_three_gigabytes() {
 
     assert!(!is_valid_for_advanced_import(
         &file,
+        None,
         &size_filter(json!(3), json!(GB), "greater_than")
     ));
 }
@@ -71,6 +189,7 @@ fn small_file_is_less_than_five_thousand_megabytes() {
 
     assert!(is_valid_for_advanced_import(
         &file,
+        None,
         &size_filter(json!(5_000), json!(MB), "less_than")
     ));
 }
@@ -79,21 +198,21 @@ fn small_file_is_less_than_five_thousand_megabytes() {
 #[test]
 fn filter_accepts_a_byte_value_above_two_gigabytes() {
     let result = serde_json::from_value::<AdvancedImportDialogFilter>(json!({
-        "pattern": ".*",
+        "pattern": "",
         "size": { "enabled": true, "value": 3 * GB, "unit": 1, "pattern": "less_than" }
     }));
 
     assert!(result.is_ok(), "{:?}", result.err());
 }
 
-// Guards the comparisons themselves, so the type change keeps them intact.
+// Guards the comparisons themselves.
 #[test]
 fn size_filter_compares_against_the_exact_limit() {
     let dir = tempfile::tempdir().unwrap();
     let file = file_of(dir.path(), 2_000);
 
     let check = |pattern| {
-        is_valid_for_advanced_import(&file, &size_filter(json!(2), json!(1_000), pattern))
+        is_valid_for_advanced_import(&file, None, &size_filter(json!(2), json!(1_000), pattern))
     };
 
     assert!(check("equal_to"));
@@ -109,10 +228,12 @@ fn size_filter_accepts_a_decimal_value() {
 
     assert!(is_valid_for_advanced_import(
         &file,
+        None,
         &size_filter(json!(1.5), json!(MB), "less_than")
     ));
     assert!(!is_valid_for_advanced_import(
         &file,
+        None,
         &size_filter(json!(1.3), json!(MB), "less_than")
     ));
 }
